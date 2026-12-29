@@ -21,6 +21,7 @@ const scenes=[
 ['Bir sonraki adımı netleştir.','Wie geht es jetzt weiter?','Ich kläre das ab und melde mich bis Freitag bei Ihnen.','Ich frage nach und gebe Ihnen spätestens am Freitag Bescheid.','Wann kann ich mit einer Antwort rechnen?']]
 let sceneNo=0,sourceNo=0,clip='',rec=null,turn=0,deadline,clipKey='',pendingMic=false
 function silence(){
+ stopModel()
  window.speechSynthesis?.cancel()
  document.querySelector('audio#take')?.pause?.()
 }
@@ -82,7 +83,7 @@ async function recordTake(){
 }
 function recorder(k){
  if(k!==clipKey){clearTake();clipKey=k}
- return '<div class="stack mic"><div class="wrap">'+btn(rec?T('Kaydı durdur','Stopp'):T('Sesimi kaydet','Aufnehmen'),'recordTake()','primary').replace('<button','<button id="mic"')+btn(T('Sil','Löschen'),'clearTake();micUI()')+'</div><audio id="take" controls onplay="window.speechSynthesis?.cancel()" '+(clip?'src="'+E(clip)+'"':'hidden')+'></audio><small>'+T('En çok 45 sn · Kayıt gönderilmez. Alıştırmadan çıkınca silinir.','Max. 45 Sek. · Kein Upload. Beim Verlassen der Übung gelöscht.')+'</small></div>'
+ return '<div class="stack mic"><div class="wrap">'+btn(rec?T('Kaydı durdur','Stopp'):T('Sesimi kaydet','Aufnehmen'),'recordTake()','primary').replace('<button','<button id="mic"')+btn(T('Sil','Löschen'),'clearTake();micUI()')+'</div><audio id="take" controls onplay="stopModel();window.speechSynthesis?.cancel()" '+(clip?'src="'+E(clip)+'"':'hidden')+'></audio><small>'+T('En çok 45 sn · Kayıt gönderilmez. Alıştırmadan çıkınca silinir.','Max. 45 Sek. · Kein Upload. Beim Verlassen der Übung gelöscht.')+'</small></div>'
 }
 window.addEventListener('pagehide',clearTake)
 document.addEventListener('visibilitychange',()=>{if(document.hidden){silence();if(pendingMic)clearTake();else stopMic();micUI()}})
@@ -91,7 +92,7 @@ function voiceOptions(){
 }
 window.speechSynthesis?.addEventListener?.('voiceschanged',()=>{if($('#voice'))$('#voice').innerHTML=voiceOptions()})
 function audioControls(){
- return '<h3>'+T('Standart Almanca sesi','Standarddeutsche Stimme')+'</h3><select id="voice" aria-label="Stimme" onchange="s.voice=this.value;save()">'+voiceOptions()+'</select><div class="wrap">'+[.7,.85,1,1.15].map(n=>btn(n+'×','s.speed='+n+';save();settings()',(s.speed||1)===n?'on':'')).join('')+btn(T('Dene','Test'),'sayDE(&quot;Gehen wir das gemeinsam durch?&quot;)')+'</div><h3>'+T('Tekrar planı','Wiederholungen')+'</h3><div class="wrap">'+btn(T('Klasik','Klassisch'),'s.adaptive=false;save();settings()',!s.adaptive?'on':'')+btn('FSRS 4.5 · 90%','s.adaptive=true;save();settings()',s.adaptive?'on':'')+'</div><small>'+T('Yeni plan sonraki puanlamada uygulanır.','Der neue Plan gilt ab der nächsten Bewertung.')+'</small>'
+ return listeningSettings()+'<h3>'+T('Cihaz sesi ve oynatma hızı','Systemstimme und Tempo')+'</h3><select id="voice" aria-label="Stimme" onchange="s.voice=this.value;save()">'+voiceOptions()+'</select><div class="wrap">'+[.7,.85,1,1.15].map(n=>btn(n+'×','s.speed='+n+';save();settings()',(s.speed||1)===n?'on':'')).join('')+btn(T('Cihazı dene','System testen'),'sayDE(&quot;Gehen wir das gemeinsam durch?&quot;)')+'</div><h3>'+T('Tekrar planı','Wiederholungen')+'</h3><div class="wrap">'+btn(T('Klasik','Klassisch'),'s.adaptive=false;save();settings()',!s.adaptive?'on':'')+btn('FSRS 4.5 · 90%','s.adaptive=true;save();settings()',s.adaptive?'on':'')+'</div><small>'+T('Yeni plan sonraki puanlamada uygulanır.','Der neue Plan gilt ab der nächsten Bewertung.')+'</small>'
 }
 const week=604800000
 function roundFor(i){const a=s.pilot?.[i];return a&&Date.now()-a.at>=week?1:0}
@@ -102,21 +103,23 @@ function gradeScene(n){
  save();studio()
 }
 function studio(){
+ silence()
  const i=sceneNo,row=scenes[i],a=s.pilot?.[i],later=roundFor(i),done=later?a?.next!==undefined:!!a
  const totals=Object.values(s.pilot||{})
  main.innerHTML=`<section class="study stack"><div class="row"><h2>${T('Konuşma','Sprechen')} · ${i+1}/10</h2>${btn(T('Bugün','Heute'),"go('home')")}</div>
  <div class="panel stack"><small>${T('Yardımsız · ilk deneme','Ohne Hilfe · Erster Versuch')} ${totals.filter(v=>v.first).length}/10 · ${T('7 gün sonra','Nach 7 Tagen')} ${totals.filter(v=>v.next).length}/10</small>
  <span class="tag">${later?T('Yeni bağlam','Neue Situation'):T('İlk bağlam','Erste Situation')}</span>
- ${btn(T('Karşı tarafı dinle','Gegenüber hören'),'sayDE(scenes[sceneNo]['+(later?4:1)+'])','','sound')}
- <details><summary>${T('Metin ve ipucu','Text und Hinweis')}</summary><p>${row[later?4:1]}</p><p>${row[0]}</p></details>
+ ${btn(T('Karşı tarafı dinle','Gegenüber hören'),'playPair(pairIndex.get(&quot;scene&quot;+sceneNo+&quot;_&quot;+'+(later?4:1)+'),preference())','','sound')}
+ <details><summary>${T('Metin ve ipucu','Text und Hinweis')}</summary>${comparison('scene'+i+'_'+(later?4:1))}<p>${row[0]}</p></details>
  ${recorder('scene'+i)}
- <details><summary>${T('İki örnekle karşılaştır','Mit zwei Beispielen vergleichen')}</summary>${[2,3].map(j=>'<p>'+row[j]+'</p>'+btn(T('Dinle','Hören'),'sayDE(scenes[sceneNo]['+j+'])','','sound')+btn('0.7×','sayDE(scenes[sceneNo]['+j+'],true)')).join('')}
+ <details><summary>${T('İki örnekle karşılaştır','Mit zwei Beispielen vergleichen')}</summary>${[2,3].map(j=>comparison('scene'+i+'_'+j)).join('')}
  <p>${T('Yeni duruma göre kişi ve nesneleri değiştir. Aynı anlamı kendi sözlerinle aktarabildin mi?','Passe die Beispiele an. Konntest du den Sinn selbst ausdrücken?')}</p>
  ${done?'':btn(T('İpucu aldım','Mit Hilfe'),'gradeScene(false)')+btn(T('Yardımsız','Ohne Hilfe'),'gradeScene(true)','primary')}</details>
  ${done?'<small>'+T('Kaydedildi','Gespeichert')+(later?'':' · '+T('Yeni bağlam','Neue Situation')+' '+new Date(a.at+week).toLocaleDateString('de-CH'))+'</small>':''}
  <div class="row">${btn('← '+T('Önceki','Zurück'),'sceneNo=(sceneNo+9)%10;studio()')}${btn(T('Sonraki','Weiter')+' →','sceneNo=(sceneNo+1)%10;studio()','primary')}</div></div></section>`
 }
 function radio(){
+ silence()
  const i=sourceNo,[title,task,word,tr,excerpt]=workshops[i]
  main.innerHTML=`<section class="study stack"><div class="row"><h2>${T('Dinleme','Hörtraining')}</h2>${btn(T('Bugün','Heute'),"go('home')")}</div>
  <select aria-label="SRF" onchange="sourceNo=Number(this.value);radio()">${workshops.map((w,j)=>'<option value="'+j+'" '+(i===j?'selected':'')+'>'+w[0]+'</option>').join('')}</select>
@@ -124,7 +127,7 @@ function radio(){
  <p>${T('Bir dakika dinle. İki ifade seç ve 30 saniyede kendi sözlerinle özetle.','Hör eine Minute zu. Wähle zwei Wendungen und fasse den Inhalt in 30 Sekunden zusammen.')}</p>
  <a target="_blank" rel="noopener noreferrer" href="${sources[i]}">${T('Kaydı SRF’de aç','Auf SRF öffnen')} ↗</a><small>${T('İnternet gerekir. Aşağıdaki örnek bağımsızdır, standart Almancayla okunur.','Internet erforderlich. Eigenes Übungsbeispiel auf Standarddeutsch.')}</small>
  <h3>${task}</h3>${recorder('radio'+i)}
- <details><summary>${T('Kelime ve örnek','Wortschatz und Beispiel')}</summary><p>${word} · ${tr}</p><p>${excerpt}</p>${btn('Standarddeutsch','sayDE(workshops[sourceNo][4])','','sound')}</details>
+ <details><summary>${T('Kelime ve örnek','Wortschatz und Beispiel')}</summary><p>${word} · ${tr}</p>${comparison('radio'+i)}</details>
  <label>${T('Hangi ifade boşluğu tamamlar?','Was passt in die Lücke?')}<p>${excerpt.replace(i===0?'Schauplatz':i===1?'aufgefallen':i===2?'erkenne':i===3?'unterscheiden':i===4?'angewiesen':i===5?'vorübergehend':i===6?'aufschiebt':'Laut','_____')}</p><input id="gap" autocomplete="off"></label>
  ${btn(T('Kontrol','Prüfen'),'gapCheck()')}<div id="gapResult" role="status" style="position:static;opacity:1;transform:none;background:transparent;color:inherit"></div></article></section>`
 }
