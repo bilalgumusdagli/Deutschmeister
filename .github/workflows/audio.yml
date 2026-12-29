@@ -1,0 +1,73 @@
+name: Build optional lesson audio
+on:
+  push:
+    branches: [main]
+    paths: ['voices.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Synthesize public lessons only
+        run: |
+          python3 -m venv /tmp/voice
+          source /tmp/voice/bin/activate
+          pip install -q piper-tts==1.3.0 lameenc==1.8.1
+          python - <<'PY'
+          import json, subprocess, pathlib, lameenc, wave, io
+          from piper.voice import PiperVoice
+          out=pathlib.Path('audio')
+          out.mkdir(exist_ok=True)
+          items=json.load(open('voices.json'))
+          for lang,base in [('zh','d41k4n/piper-swissdial/resolve/main/de/de_CH/swissdial_zh/medium/de_CH-swissdial_zh-medium'),('de','rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/medium/de_DE-thorsten-medium'),('lu','d41k4n/piper-swissdial/resolve/main/de/de_CH/swissdial_lu/medium/de_CH-swissdial_lu-medium')]:
+              for suf in ('.onnx','.onnx.json'):
+                  subprocess.run(['curl','-fsSL','--retry','3','https://huggingface.co/'+base+suf,'-o',lang+suf],check=True)
+              voice=PiperVoice.load(lang+'.onnx')
+              for i,row in enumerate(items):
+                  if not row.get(lang):continue
+                  buf=io.BytesIO()
+                  with wave.open(buf,'wb') as w: voice.synthesize_wav(row[lang],w)
+                  buf.seek(0)
+                  with wave.open(buf,'rb') as w:
+                      assert w.getnchannels()==1 and w.getsampwidth()==2 and w.getnframes()>2000
+                      enc=lameenc.Encoder()
+                      enc.set_in_sample_rate(w.getframerate())
+                      enc.set_channels(1)
+                      enc.set_bit_rate(64)
+                      enc.set_quality(3)
+                      mp3=enc.encode(w.readframes(w.getnframes()))+enc.flush()
+                  assert len(mp3)>1000
+                  (out/f'{lang}{i}.mp3').write_bytes(mp3)
+                  if i%100==0:print(lang,i,flush=True)
+          (out/'ready.json').write_text(json.dumps({'total':len(list(out.glob('*.mp3')))}))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lesson-audio
+          path: audio/
+          retention-days: 1
+  publish:
+    needs: render
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+      - uses: actions/download-artifact@v4
+        with:
+          name: lesson-audio
+          path: audio/
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add audio/*.mp3 audio/ready.json
+          git diff --cached --quiet || git commit -m "Publish synthetic lesson voices for German, Zürich and Luzern"
+          git push origin HEAD:gh-pages
